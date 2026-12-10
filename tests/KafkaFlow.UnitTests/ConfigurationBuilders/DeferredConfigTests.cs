@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using AwesomeAssertions;
+using Confluent.SchemaRegistry;
 using KafkaFlow.Clusters;
 using KafkaFlow.Configuration;
 using KafkaFlow.Producers;
@@ -244,6 +245,36 @@ public class DeferredConfigTests
         managers.Select(x => x.ClusterName).Should().BeEquivalentTo("cluster-a", "cluster-b");
         accessor["cluster-a"].Should().NotBeNull();
         accessor["cluster-b"].Should().NotBeNull();
+    }
+
+    [TestMethod]
+    public void WithSchemaRegistry_ResolverOverload_UsesServicesFromContainer()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        services.Configure<TestKafkaOptions>(o => o.SchemaRegistryUrl = "http://schema-registry:8081");
+
+        string usedUrl = null;
+
+        services.AddKafka(
+            kafka => kafka.AddCluster(
+                cluster => cluster
+                    .WithBrokers(new[] { "broker:9092" })
+                    .WithSchemaRegistry(
+                        (r, config) =>
+                        {
+                            config.Url = r.Resolve<IOptions<TestKafkaOptions>>().Value.SchemaRegistryUrl;
+                            usedUrl = config.Url;
+                        })));
+
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var client = provider.GetRequiredService<ISchemaRegistryClient>();
+
+        // Assert
+        client.Should().NotBeNull();
+        usedUrl.Should().Be("http://schema-registry:8081");
     }
 
     private static ServiceProvider BuildProvider(Action<IClusterConfigurationBuilder> cluster)
