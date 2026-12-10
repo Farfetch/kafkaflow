@@ -10,15 +10,17 @@ namespace KafkaFlow.Configuration;
 
 internal sealed class ConsumerConfigurationBuilder : IConsumerConfigurationBuilder
 {
-    private readonly List<string> _topics = new();
-    private readonly List<TopicPartitions> _topicsPartitions = new();
-    private readonly List<Action<string>> _statisticsHandlers = new();
-
-    private readonly List<PendingOffsetsStatisticsHandler> _pendingOffsetsStatisticsHandlers = new();
-
-    private readonly List<Action<IDependencyResolver, List<Confluent.Kafka.TopicPartition>>> _partitionAssignedHandlers = new();
-    private readonly List<Action<IDependencyResolver, List<Confluent.Kafka.TopicPartitionOffset>>> _partitionRevokedHandlers = new();
     private readonly ConsumerMiddlewareConfigurationBuilder _middlewareConfigurationBuilder;
+
+    private List<string> _topics = new();
+    private List<TopicPartitions> _topicsPartitions = new();
+    private List<Action<string>> _statisticsHandlers = new();
+
+    private List<PendingOffsetsStatisticsHandler> _pendingOffsetsStatisticsHandlers = new();
+
+    private List<Action<IDependencyResolver, List<Confluent.Kafka.TopicPartition>>> _partitionAssignedHandlers = new();
+    private List<Action<IDependencyResolver, List<Confluent.Kafka.TopicPartitionOffset>>> _partitionRevokedHandlers = new();
+    private List<Action<IDependencyResolver, IConsumerConfigurationBuilder>> _deferredConfigHandlers = new();
 
     private Confluent.Kafka.ConsumerConfig _consumerConfig;
 
@@ -40,6 +42,7 @@ internal sealed class ConsumerConfigurationBuilder : IConsumerConfigurationBuild
     private TimeSpan _autoCommitInterval = TimeSpan.FromSeconds(5);
 
     private ConsumerCustomFactory _customFactory = (consumer, _) => consumer;
+    private bool _isDeferred;
 
     public ConsumerConfigurationBuilder(IDependencyConfigurator dependencyConfigurator)
     {
@@ -47,7 +50,7 @@ internal sealed class ConsumerConfigurationBuilder : IConsumerConfigurationBuild
         _middlewareConfigurationBuilder = new ConsumerMiddlewareConfigurationBuilder(dependencyConfigurator);
     }
 
-    public IDependencyConfigurator DependencyConfigurator { get; }
+    public IDependencyConfigurator DependencyConfigurator { get; private set; }
 
     public IConsumerConfigurationBuilder Topic(string topicName)
     {
@@ -193,6 +196,8 @@ internal sealed class ConsumerConfigurationBuilder : IConsumerConfigurationBuild
 
     public IConsumerConfigurationBuilder AddMiddlewares(Action<IConsumerMiddlewareConfigurationBuilder> middlewares)
     {
+        DeferredConfig.EnsureNotDeferred(_isDeferred, nameof(this.AddMiddlewares));
+
         middlewares(_middlewareConfigurationBuilder);
         return this;
     }
@@ -237,7 +242,47 @@ internal sealed class ConsumerConfigurationBuilder : IConsumerConfigurationBuild
         return this;
     }
 
-    public IConsumerConfiguration Build(ClusterConfiguration clusterConfiguration)
+    public IConsumerConfigurationBuilder WithDeferredConfig(Action<IDependencyResolver, IConsumerConfigurationBuilder> handler)
+    {
+        DeferredConfig.EnsureNotDeferred(_isDeferred, nameof(this.WithDeferredConfig));
+
+        _deferredConfigHandlers.Add(handler ?? throw new ArgumentNullException(nameof(handler)));
+        return this;
+    }
+
+    public IConsumerConfiguration Build(ClusterConfiguration clusterConfiguration, IDependencyResolver resolver)
+    {
+        // Deferred handlers are applied to a copy, so building the configuration more than once
+        // (e.g. two containers created from the same service collection) gives independent results
+        var builder = _deferredConfigHandlers.Count == 0 ? this : this.CreateDeferredCopy();
+
+        DeferredConfig.Apply(
+            _deferredConfigHandlers,
+            resolver,
+            builder,
+            () => $"consumer '{builder._name ?? string.Join(",", builder._topics)}' of cluster '{clusterConfiguration.Name}'");
+
+        return builder.BuildCore(clusterConfiguration);
+    }
+
+    private ConsumerConfigurationBuilder CreateDeferredCopy()
+    {
+        var copy = (ConsumerConfigurationBuilder)this.MemberwiseClone();
+
+        copy._isDeferred = true;
+        copy.DependencyConfigurator = DeferredConfig.LockedDependencyConfigurator;
+        copy._topics = new(_topics);
+        copy._topicsPartitions = new(_topicsPartitions);
+        copy._statisticsHandlers = new(_statisticsHandlers);
+        copy._pendingOffsetsStatisticsHandlers = new(_pendingOffsetsStatisticsHandlers);
+        copy._partitionAssignedHandlers = new(_partitionAssignedHandlers);
+        copy._partitionRevokedHandlers = new(_partitionRevokedHandlers);
+        copy._deferredConfigHandlers = new(_deferredConfigHandlers);
+
+        return copy;
+    }
+
+    private IConsumerConfiguration BuildCore(ClusterConfiguration clusterConfiguration)
     {
         var middlewareConfiguration = _middlewareConfigurationBuilder.Build();
 

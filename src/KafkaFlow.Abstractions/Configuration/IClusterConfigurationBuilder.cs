@@ -21,6 +21,14 @@ public interface IClusterConfigurationBuilder
     IClusterConfigurationBuilder WithBrokers(IEnumerable<string> brokers);
 
     /// <summary>
+    /// Set the Kafka Brokers to be used, resolving them from the dependency container when the configuration is built.
+    /// Useful when the brokers come from a service or from the options pattern (e.g. IOptions&lt;T&gt;).
+    /// </summary>
+    /// <param name="brokersFactory">A factory that returns the brokers address to be used</param>
+    /// <returns></returns>
+    IClusterConfigurationBuilder WithBrokers(Func<IDependencyResolver, IEnumerable<string>> brokersFactory);
+
+    /// <summary>
     /// Sets a unique name for the cluster
     /// </summary>
     /// <param name="name">A unique name</param>
@@ -33,6 +41,13 @@ public interface IClusterConfigurationBuilder
     /// <param name="handler">A handler to sets the values</param>
     /// <returns></returns>
     IClusterConfigurationBuilder WithSecurityInformation(Action<SecurityInformation> handler);
+
+    /// <summary>
+    /// Configures cluster security using services from the dependency container
+    /// </summary>
+    /// <param name="handler">A handler to sets the values; it is invoked every time the security information is read</param>
+    /// <returns></returns>
+    IClusterConfigurationBuilder WithSecurityInformation(Action<IDependencyResolver, SecurityInformation> handler);
 
     /// <summary>
     /// Adds a producer to the cluster
@@ -84,4 +99,15 @@ public interface IClusterConfigurationBuilder
         int numberOfPartitions = -1,
         short replicationFactor = -1,
         Dictionary<string, string> configs = null);
+
+    /// <summary>
+    /// Registers a handler that configures the cluster with values resolved from the dependency container.
+    /// Unlike the other builder methods, whose values are captured when KafkaFlow is registered (before the container
+    /// is built), the handler runs after the container is built: once per container, when the KafkaFlow configuration
+    /// is first resolved. Because of that, it can only change configuration values (brokers, security, name, topics to create...);
+    /// adding producers or consumers, or registering services, is not allowed and throws an <see cref="InvalidOperationException"/>.
+    /// </summary>
+    /// <param name="handler">A handler to configure the cluster using the dependency resolver</param>
+    /// <returns></returns>
+    IClusterConfigurationBuilder WithDeferredConfig(Action<IDependencyResolver, IClusterConfigurationBuilder> handler);
 }

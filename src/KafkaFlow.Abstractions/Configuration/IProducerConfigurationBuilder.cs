@@ -56,4 +56,15 @@ public interface IProducerConfigurationBuilder
     /// <param name="statisticsIntervalMs">The interval in miliseconds</param>
     /// <returns></returns>
     IProducerConfigurationBuilder WithStatisticsIntervalMs(int statisticsIntervalMs);
+
+    /// <summary>
+    /// Registers a handler that configures the producer with values resolved from the dependency container.
+    /// Unlike the other builder methods, whose values are captured when KafkaFlow is registered (before the container
+    /// is built), the handler runs after the container is built: once per container, when the KafkaFlow configuration
+    /// is first resolved. Because of that, it can only change configuration values (default topic, producer config, acks...);
+    /// adding middlewares or registering services is not allowed and throws an <see cref="InvalidOperationException"/>.
+    /// </summary>
+    /// <param name="handler">A handler to configure the producer using the dependency resolver</param>
+    /// <returns></returns>
+    IProducerConfigurationBuilder WithDeferredConfig(Action<IDependencyResolver, IProducerConfigurationBuilder> handler);
 }
