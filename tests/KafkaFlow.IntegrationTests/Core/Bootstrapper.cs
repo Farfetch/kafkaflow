@@ -7,6 +7,7 @@ using Confluent.SchemaRegistry.Serdes;
 using global::Microsoft.Extensions.Configuration;
 using global::Microsoft.Extensions.DependencyInjection;
 using global::Microsoft.Extensions.Hosting;
+using global::Microsoft.Extensions.Options;
 using KafkaFlow.Compressor.Gzip;
 using KafkaFlow.IntegrationTests.Core.Handlers;
 using KafkaFlow.IntegrationTests.Core.Messages;
@@ -36,6 +37,7 @@ internal static class Bootstrapper
     public  static readonly string AvroTopicName = $"test-avro-{s_suffix}";
     public  static readonly string NullTopicName = $"test-null-{s_suffix}";
     public  static readonly string DefaultParamsTopicName = $"test-default-params-{s_suffix}";
+    public  static readonly string DeferredConfigTopicName = $"test-deferred-config-{s_suffix}";
 
     internal static readonly string ProtobufGroupId = $"consumer-protobuf-{s_suffix}";
     internal static readonly string GzipGroupId = $"consumer-gzip-{s_suffix}";
@@ -45,6 +47,7 @@ internal static class Bootstrapper
     internal static readonly string AvroGroupId = $"consumer-avro-{s_suffix}";
     internal static readonly string JsonGroupId = $"consumer-json-{s_suffix}";
     internal static readonly string NullGroupId = $"consumer-null-{s_suffix}";
+    internal static readonly string DeferredConfigGroupId = $"consumer-deferred-config-{s_suffix}";
 
 
     private static readonly Lazy<IServiceProvider> s_lazyProvider = new(SetupProvider);
@@ -99,6 +102,15 @@ internal static class Bootstrapper
             ReconnectBackoffMs = 1000,
             ReconnectBackoffMaxMs = 6000
         };
+
+        // Values used by the cluster configured with WithDeferredConfig, only resolved after the container is built
+        services.Configure<DeferredConfigOptions>(context.Configuration.GetSection("Kafka"));
+        services.Configure<DeferredConfigOptions>(
+            options =>
+            {
+                options.Topic = DeferredConfigTopicName;
+                options.GroupId = DeferredConfigGroupId;
+            });
 
         services.AddKafka(
             kafka =>
@@ -361,7 +373,42 @@ internal static class Bootstrapper
                                 .DefaultTopic(GzipTopicName)
                                 .AddMiddlewares(
                                     middlewares => middlewares
-                                        .AddCompressor<GzipMessageCompressor>())));
+                                        .AddCompressor<GzipMessageCompressor>())))
+                .AddCluster(
+                    cluster => cluster
+                        .WithName("deferred-config")
+                        .WithBrokers(resolver => resolver.Resolve<IOptions<DeferredConfigOptions>>().Value.Brokers.Split(';'))
+                        .WithDeferredConfig(
+                            (resolver, c) => c.CreateTopicIfNotExists(
+                                resolver.Resolve<IOptions<DeferredConfigOptions>>().Value.Topic,
+                                1,
+                                1))
+                        .AddConsumer(
+                            consumer => consumer
+                                .WithDeferredConfig(
+                                    (resolver, c) =>
+                                    {
+                                        var options = resolver.Resolve<IOptions<DeferredConfigOptions>>().Value;
+                                        c.Topic(options.Topic).WithGroupId(options.GroupId);
+                                    })
+                                .WithBufferSize(100)
+                                .WithWorkersCount(1)
+                                .WithAutoOffsetReset(AutoOffsetReset.Latest)
+                                .AddMiddlewares(
+                                    middlewares => middlewares
+                                        .AddDeserializer<JsonCoreDeserializer>()
+                                        .AddTypedHandlers(
+                                            handlers => handlers
+                                                .WithHandlerLifetime(InstanceLifetime.Singleton)
+                                                .AddHandler<MessageHandler>())))
+                        .AddProducer<DeferredConfigProducer>(
+                            producer => producer
+                                .WithDeferredConfig(
+                                    (resolver, p) => p.DefaultTopic(
+                                        resolver.Resolve<IOptions<DeferredConfigOptions>>().Value.Topic))
+                                .AddMiddlewares(
+                                    middlewares => middlewares
+                                        .AddSerializer<JsonCoreSerializer>())));
             });
 
         services.AddSingleton<JsonProducer>();

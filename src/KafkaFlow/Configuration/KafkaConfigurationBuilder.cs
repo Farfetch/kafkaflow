@@ -19,26 +19,42 @@ internal class KafkaConfigurationBuilder : IKafkaConfigurationBuilder
         _dependencyConfigurator = dependencyConfigurator;
     }
 
-    public KafkaConfiguration Build()
+    /// <summary>
+    /// Registers KafkaFlow services. The <see cref="KafkaConfiguration"/> itself is built by the container on first use,
+    /// so handlers registered with WithDeferredConfig can resolve services; everything that needs a registration
+    /// (producers, consumers, middlewares...) is known at this point and registered right away.
+    /// </summary>
+    public void Build()
     {
-        var configuration = new KafkaConfiguration();
+        var clusters = _clusters.ToList();
 
-        configuration.AddClusters(_clusters.Select(x => x.Build(configuration)));
+        _dependencyConfigurator.AddSingleton<KafkaConfiguration>(
+            resolver =>
+            {
+                var configuration = new KafkaConfiguration();
+                configuration.AddClusters(clusters.Select(x => x.Build(configuration, resolver)).ToList());
+                return configuration;
+            });
 
         _dependencyConfigurator.AddSingleton<IProducerAccessor>(
             resolver => new ProducerAccessor(
-                configuration.Clusters
+                resolver.Resolve<KafkaConfiguration>().Clusters
                     .SelectMany(x => x.Producers)
                     .Select(
                         producer => new MessageProducer(
                             resolver,
                             producer))));
 
-        foreach (var cluster in configuration.Clusters)
+        // One registration per cluster, as the number of clusters is known before the container is built
+        for (var i = 0; i < clusters.Count; i++)
         {
+            var clusterIndex = i;
+
             _dependencyConfigurator.AddSingleton<IClusterManager>(
                 resolver =>
-                    new ClusterManager(resolver.Resolve<ILogHandler>(), cluster));
+                    new ClusterManager(
+                        resolver.Resolve<ILogHandler>(),
+                        resolver.Resolve<KafkaConfiguration>().Clusters.ElementAt(clusterIndex)));
         }
 
         _dependencyConfigurator
@@ -63,8 +79,6 @@ internal class KafkaConfigurationBuilder : IKafkaConfigurationBuilder
 
                     return globalEvents;
                 });
-
-        return configuration;
     }
 
     public IKafkaConfigurationBuilder AddCluster(Action<IClusterConfigurationBuilder> cluster)

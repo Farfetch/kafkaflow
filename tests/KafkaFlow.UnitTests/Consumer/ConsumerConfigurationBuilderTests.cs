@@ -33,7 +33,7 @@ public class ConsumerConfigurationBuilderTests
             .WithBufferSize(3);
         
         // Act
-        var consumerConfiguration = consumerConfigurationBuilder.Build(_fixture.Create<ClusterConfiguration>());
+        var consumerConfiguration = consumerConfigurationBuilder.Build(_fixture.Create<ClusterConfiguration>(), Mock.Of<IDependencyResolver>());
 
         // Assert
         var consumerConfig = consumerConfiguration.GetKafkaConfig();
@@ -53,7 +53,7 @@ public class ConsumerConfigurationBuilderTests
             GroupId = "Test"
         }).WithAutoCommitIntervalMs(500).WithBufferSize(3);
         // Act
-        var consumerConfiguration = consumerConfigurationBuilder.Build(_fixture.Create<ClusterConfiguration>());
+        var consumerConfiguration = consumerConfigurationBuilder.Build(_fixture.Create<ClusterConfiguration>(), Mock.Of<IDependencyResolver>());
 
         // Assert
         consumerConfiguration.GetKafkaConfig().EnableAutoCommit.Should().BeFalse();

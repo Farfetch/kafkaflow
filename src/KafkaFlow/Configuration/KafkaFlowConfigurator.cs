@@ -10,8 +10,6 @@ namespace KafkaFlow.Configuration;
 /// </summary>
 public class KafkaFlowConfigurator
 {
-    private readonly KafkaConfiguration _configuration;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="KafkaFlowConfigurator"/> class.
     /// </summary>
@@ -25,7 +23,7 @@ public class KafkaFlowConfigurator
 
         kafka(builder);
 
-        _configuration = builder.Build();
+        builder.Build();
     }
 
     /// <summary>
@@ -39,7 +37,7 @@ public class KafkaFlowConfigurator
 
         return new KafkaBus(
             scope.Resolver,
-            _configuration,
+            scope.Resolver.Resolve<KafkaConfiguration>(),
             scope.Resolver.Resolve<IConsumerManagerFactory>(),
             scope.Resolver.Resolve<IConsumerAccessor>(),
             scope.Resolver.Resolve<IProducerAccessor>(),

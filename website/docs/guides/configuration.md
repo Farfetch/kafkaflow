@@ -16,6 +16,8 @@ There are a few options to configure KafkaFlow:
   - [Using Startup.cs](#startup-class)
   - [Using other DI Container (Unity or other)](#other-di-container)
 
+If some configuration values are only available after the DI container is built (for example, they come from `IOptions<T>` or from a settings service), see [Resolving configuration values from the DI container](#deferred-config).
+
 
 ## Using a Hosted Service {#hosted-service}
 
@@ -177,3 +179,53 @@ static class Program
     }
 }
 ```
+
+
+## Resolving configuration values from the DI container {#deferred-config}
+
+The values passed to the builder methods are captured when KafkaFlow is registered, before the DI container is built. When some values are only known later, for example they come from the [options pattern](https://learn.microsoft.com/en-us/dotnet/core/extensions/options), from a secret store or from another service, use `WithDeferredConfig`. Unlike the other builder methods, its handler runs after the container is built and receives an `IDependencyResolver`. It is available on the cluster, consumer and producer builders:
+
+```csharp
+services.Configure<KafkaOptions>(configuration.GetSection("Kafka"));
+
+services.AddKafka(kafka => kafka
+    .AddCluster(cluster => cluster
+        .WithBrokers(resolver => resolver.Resolve<IOptions<KafkaOptions>>().Value.Brokers)
+        .WithSecurityInformation((resolver, security) =>
+        {
+            var options = resolver.Resolve<IOptions<KafkaOptions>>().Value;
+            security.SecurityProtocol = SecurityProtocol.SaslSsl;
+            security.SaslUsername = options.Username;
+            security.SaslPassword = options.Password;
+        })
+        .AddConsumer(consumer => consumer
+            .WithDeferredConfig((resolver, c) =>
+            {
+                var options = resolver.Resolve<IOptions<KafkaOptions>>().Value;
+                c.Topic(options.OrdersTopic).WithGroupId(options.GroupId);
+            })
+            .WithBufferSize(100)
+            .WithWorkersCount(10)
+            .AddMiddlewares(middlewares => middlewares
+                .AddDeserializer<JsonCoreDeserializer>()
+                .AddTypedHandlers(handlers => handlers.AddHandler<OrderHandler>())
+            )
+        )
+        .AddProducer<OrdersProducer>(producer => producer
+            .WithDeferredConfig((resolver, p) =>
+                p.DefaultTopic(resolver.Resolve<IOptions<KafkaOptions>>().Value.OrdersTopic))
+            .AddMiddlewares(middlewares => middlewares.AddSerializer<JsonCoreSerializer>())
+        )
+    )
+);
+```
+
+`WithBrokers(Func<IDependencyResolver, ...>)` and `WithSecurityInformation(Action<IDependencyResolver, SecurityInformation>)` are shortcuts for the most common cases. `KafkaFlow.SchemaRegistry` also offers `WithSchemaRegistry((resolver, config) => ...)`.
+
+The deferred handlers run once per container, when the KafkaFlow configuration is first resolved, usually when the bus is created. If several containers are built from the same `IServiceCollection` (as `WebApplicationFactory` does in integration tests), each container gets its own configuration built from its own services.
+
+:::warning
+
+Deferred handlers run after the DI container is built, so they can only change configuration **values**, such as brokers, security, topics, group id, client configs or workers count. Everything that registers services must stay outside of `WithDeferredConfig`: adding producers or consumers, `AddMiddlewares`, serializers, handlers and extensions like `WithSchemaRegistry`. If you call these inside a deferred handler, KafkaFlow throws an `InvalidOperationException` when the configuration is built.
+
+:::

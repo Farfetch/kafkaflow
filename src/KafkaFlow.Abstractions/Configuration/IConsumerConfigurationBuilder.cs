@@ -191,4 +191,15 @@ public interface IConsumerConfigurationBuilder
     /// <param name="statisticsIntervalMs">The interval in milliseconds</param>
     /// <returns></returns>
     IConsumerConfigurationBuilder WithStatisticsIntervalMs(int statisticsIntervalMs);
+
+    /// <summary>
+    /// Registers a handler that configures the consumer with values resolved from the dependency container.
+    /// Unlike the other builder methods, whose values are captured when KafkaFlow is registered (before the container
+    /// is built), the handler runs after the container is built: once per container, when the KafkaFlow configuration
+    /// is first resolved. Because of that, it can only change configuration values (topics, group id, consumer config, workers...);
+    /// adding middlewares or registering services is not allowed and throws an <see cref="InvalidOperationException"/>.
+    /// </summary>
+    /// <param name="handler">A handler to configure the consumer using the dependency resolver</param>
+    /// <returns></returns>
+    IConsumerConfigurationBuilder WithDeferredConfig(Action<IDependencyResolver, IConsumerConfigurationBuilder> handler);
 }

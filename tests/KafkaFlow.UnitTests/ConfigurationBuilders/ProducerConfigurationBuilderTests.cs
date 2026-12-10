@@ -44,7 +44,7 @@ public class ProducerConfigurationBuilderTests
         var clusterConfiguration = _fixture.Create<ClusterConfiguration>();
 
         // Act
-        var configuration = _target.Build(clusterConfiguration);
+        var configuration = _target.Build(clusterConfiguration, Mock.Of<IDependencyResolver>());
 
         // Assert
         configuration.Cluster.Should().Be(clusterConfiguration);
@@ -83,7 +83,7 @@ public class ProducerConfigurationBuilderTests
             .AddMiddlewares(m => m.Add<IMessageMiddleware>());
 
         // Act
-        var configuration = _target.Build(clusterConfiguration);
+        var configuration = _target.Build(clusterConfiguration, Mock.Of<IDependencyResolver>());
 
         // Assert
         configuration.Cluster.Should().Be(clusterConfiguration);
@@ -111,7 +111,7 @@ public class ProducerConfigurationBuilderTests
             .WithCompression(compressionType);
 
         // Act
-        var configuration = _target.Build(clusterConfiguration);
+        var configuration = _target.Build(clusterConfiguration, Mock.Of<IDependencyResolver>());
 
         // Assert
         configuration.Cluster.Should().Be(clusterConfiguration);

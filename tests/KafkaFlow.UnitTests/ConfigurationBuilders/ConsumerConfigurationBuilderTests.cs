@@ -49,7 +49,7 @@ public class ConsumerConfigurationBuilderTests
             .WithGroupId(groupId);
 
         // Act
-        var configuration = _target.Build(clusterConfiguration);
+        var configuration = _target.Build(clusterConfiguration, Mock.Of<IDependencyResolver>());
 
         // Assert
         configuration.Topics.Should().BeEquivalentTo(topic1);
@@ -111,7 +111,7 @@ public class ConsumerConfigurationBuilderTests
             .AddMiddlewares(m => m.Add<IMessageMiddleware>());
 
         // Act
-        var configuration = _target.Build(clusterConfiguration);
+        var configuration = _target.Build(clusterConfiguration, Mock.Of<IDependencyResolver>());
 
         // Assert
         configuration.Topics.Should().BeEquivalentTo(topic1, topic2);
